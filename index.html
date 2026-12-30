@@ -2,15 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Organization Exam Trainer</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
 /* Layout: a study desk. Left rail = question list by module; main = one question card with answer pad and Claude's feedback. */
 :root{
   --bg:#f3f4f1; --surface:#ffffff; --ink:#1d2421; --muted:#5d6862; --line:#d9ddd6;
   --accent:#2f6b4f; --accent-soft:#e3efe7; --warn:#a4561b; --warn-soft:#f7eadf; --good:#2f6b4f;
   --m1:#3b6ea8; --m2:#2f6b4f; --m3:#8a5a9e;
-  --display:"Fraunces",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+  --display:Georgia,"Iowan Old Style","Palatino Linotype",serif; --body:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
 }
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#141917; --surface:#1c2320; --ink:#e6ebe7; --muted:#9aa59f; --line:#2f3934;
@@ -139,12 +137,25 @@ details summary{cursor:pointer;font-weight:600}
       <label for="gkey" style="font-weight:600">Gemini API key</label>
       <div class="chatrow">
         <input id="gkey" type="password" autocomplete="off" placeholder="Paste your key from aistudio.google.com/apikey">
-        <button class="btn primary" id="gsave" type="button">Save and test</button>
+        <button class="btn primary" id="gsave" type="button">Use key</button>
         <button class="btn" id="gforget" type="button">Forget key</button>
       </div>
       <label for="gmodel" style="font-weight:600">Gemini model</label>
       <select id="gmodel" class="btn" style="text-align:left"><option value="">Automatic (picks a model that is free)</option></select>
-      <p class="note" style="margin:0">The key is never saved: it is kept only while this page is open and is sent only to Google. Paste it again after closing or reloading the page. Get a free key at aistudio.google.com/apikey (sign in with your Google account, then "Create API key").</p>
+      <p class="note" style="margin:0">Your key is held only temporarily in this browser tab while you use the app. It is deleted as soon as you close the tab or the browser, or reload the page, and you can delete it at once with "Forget key". It is never stored on a server or on your disk, and it is sent only to Google to get the answers. Get a free key at aistudio.google.com/apikey (sign in with your Google account, then "Create API key").</p>
+    </div>
+  </details>
+
+  <details class="card" id="privacy">
+    <summary>Privacy and disclaimer</summary>
+    <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
+      <p style="margin:0"><b>No account, no server, no tracking.</b> This app is a single web page. It has no database of its own, uses no cookies, no analytics and no external fonts, and the person who made it receives nothing you type.</p>
+      <p style="margin:0"><b>What is saved, and where.</b> Your draft answers, which questions you have done, your filter and your choice of AI and model are saved only in your own browser (local storage on your device), so you can continue later. Nobody else can see them. Delete them at any time below, or by clearing your browser's site data.</p>
+      <p style="margin:0"><b>Your API key.</b> It is held only in this open tab and is deleted when you close the tab or browser, reload the page or press "Forget key". It is never written to your device or sent anywhere other than Google.</p>
+      <p style="margin:0"><b>When you use the AI.</b> Hints, feedback and chat send the question, your answer or message to Google's Gemini API using your own key. Google processes this under its own terms and privacy policy (ai.google.dev/gemini-api/terms, policies.google.com/privacy). Do not type personal information into the answer or chat fields.</p>
+      <p style="margin:0"><b>Hosting.</b> The page is hosted on GitHub Pages. GitHub may log technical data such as IP addresses when the page loads, under GitHub's privacy statement (docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).</p>
+      <p style="margin:0"><b>Disclaimer.</b> This is an unofficial study aid made by a student. It is not made or endorsed by the university or the course lecturers. Questions are inspired by past exams, and model answers and AI feedback can be incomplete or wrong; always check against the course material.</p>
+      <div class="row" style="margin-top:4px"><button class="btn" id="b-wipe" type="button">Delete my saved answers and progress</button><span class="note" id="wipe-msg"></span></div>
     </div>
   </details>
 
@@ -413,10 +424,12 @@ $("gmodel").onchange=()=>ls.set(GMOD,$("gmodel").value);
 $("gsave").onclick=async()=>{
   const k=$("gkey").value.trim();if(!k){status("paste a key first");return}
   status("testing...");
-  try{gModels=await listGemini(k);ls.set(GKEY,k);$("gkey").value="";$("gkey").placeholder="Key in use until you close the page";fillModels();$("provider").value="gemini";ls.set(PROV,"gemini");refreshAI();status("Gemini key works ("+gModels.length+" models). It is forgotten when you close the page.")}
+  try{gModels=await listGemini(k);ls.set(GKEY,k);$("gkey").value="";$("gkey").placeholder="Key in use until you close the page";fillModels();$("provider").value="gemini";ls.set(PROV,"gemini");refreshAI();status("Key in use ("+gModels.length+" models). Deleted when you close the tab.")}
   catch(e){status("key did not work: "+e.message)}
 };
-$("gforget").onclick=()=>{ls.set(GKEY,"");gModels=[];fillModels();$("gkey").placeholder="Paste your key from aistudio.google.com/apikey";refreshAI()};
+$("gforget").onclick=()=>{ls.set(GKEY,"");gModels=[];fillModels();$("gkey").value="";$("gkey").placeholder="Paste your key from aistudio.google.com/apikey";refreshAI();status("key deleted")};
+$("b-wipe").onclick=()=>{try{Object.keys(localStorage).filter(k=>k.startsWith("orgExamTrainer.")).forEach(k=>localStorage.removeItem(k))}catch(e){}
+  state={cur:Q[0].id,filter:0,answers:{},done:{}};renderFilters();open(state.cur);$("wipe-msg").textContent="Your saved answers and progress are deleted."};
 
 renderFilters();open(state.cur);
 $("provider").value=ls.get(PROV)||"gemini";
