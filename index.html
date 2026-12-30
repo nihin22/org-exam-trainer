@@ -151,7 +151,7 @@ details summary{cursor:pointer;font-weight:600}
     <summary>Privacy and disclaimer</summary>
     <div style="margin-top:10px;display:flex;flex-direction:column;gap:8px">
       <p style="margin:0"><b>No account, no server, no tracking.</b> This app is a single web page. It has no database of its own, uses no cookies, no analytics and no external fonts, and the person who made it receives nothing you type.</p>
-      <p style="margin:0"><b>What is saved, and where.</b> Your draft answers, which questions you have done, your filter and your choice of AI and model are saved only in your own browser (local storage on your device), so you can continue later. Nobody else can see them. Delete them at any time below, or by clearing your browser's site data.</p>
+      <p style="margin:0"><b>What is saved, and where.</b> Your draft answers, which questions you have done, your filter, your choice of AI and model, and the names of the Gemini models that answered or failed recently are saved only in your own browser (local storage on your device), so you can continue later. Nobody else can see them. Delete them at any time below, or by clearing your browser's site data.</p>
       <p style="margin:0"><b>Your API key.</b> It is held only in this open tab and is deleted when you close the tab or browser, reload the page or press "Forget key". It is never written to your device or sent anywhere other than Google.</p>
       <p style="margin:0"><b>When you use the AI.</b> Hints, feedback and chat send the question, your answer or message to Google's Gemini API using your own key. Google processes this under its own terms and privacy policy (ai.google.dev/gemini-api/terms, policies.google.com/privacy). Do not type personal information into the answer or chat fields.</p>
       <p style="margin:0"><b>Hosting.</b> The page is hosted on GitHub Pages. GitHub may log technical data such as IP addresses when the page loads, under GitHub's privacy statement (docs.github.com/site-policy/privacy-policies/github-general-privacy-statement).</p>
@@ -337,15 +337,23 @@ async function listGemini(key){
   return (d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&m.name.includes("gemini"))
     .map(m=>m.name.replace("models/","")).filter(n=>!SKIP.some(w=>n.includes(w)));
 }
-let workingModel=""; // the model that answered last time, tried first next time
+// Remembered between visits (model names only, never the key): which model answered last, and which failed recently.
+const WMOD="orgExamTrainer.workingModel", BAD="orgExamTrainer.badModels";
+const store={get:k=>{try{return localStorage.getItem(k)||""}catch(e){return ""}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+function badMap(){try{return JSON.parse(store.get(BAD)||"{}")}catch(e){return {}}}
+function markBad(m,ms){const b=badMap();b[m]=Date.now()+ms;store.set(BAD,JSON.stringify(b))}
+function isBad(m){return (badMap()[m]||0)>Date.now()}
 function candidates(){
-  const chosen=ls.get(GMOD);
-  const pro=gModels.filter(m=>m.includes("pro")), flash=gModels.filter(m=>m.includes("flash"));
-  const order=[chosen,workingModel,...flash.filter(m=>!m.includes("lite")),...flash,...pro,...gModels];
-  return [...new Set(order.filter(Boolean))];
+  const chosen=ls.get(GMOD), worked=store.get(WMOD);
+  const flash=gModels.filter(m=>m.includes("flash")), pro=gModels.filter(m=>m.includes("pro"));
+  const order=[...flash.filter(m=>!m.includes("lite")),...flash,...pro,...gModels];
+  const rest=[...new Set(order)].filter(m=>m!==chosen&&m!==worked);
+  const fresh=rest.filter(m=>!isBad(m)), stale=rest.filter(m=>isBad(m));
+  return {first:[chosen,worked].filter((m,k,a)=>m&&gModels.includes(m)&&a.indexOf(m)===k),rest:[...fresh,...stale]};
 }
 function reason(e){
-  if(e.name==="AbortError"||e.status==="timeout")return "no answer within 40 s";
+  if(e.status==="silent")return "no sign of life within 15 s";
+  if(e.name==="AbortError"&&e.why)return e.why;
   if(e.status===429)return "over the free limit or busy (429)";
   if(e.status===503||e.status===500)return "busy at Google ("+e.status+")";
   if(e.status===404)return "not available for this key (404)";
@@ -353,16 +361,27 @@ function reason(e){
   if(e.status==="empty")return "empty answer";
   return (e.status?e.status+": ":"")+(e.message||"error").slice(0,80);
 }
-async function callGemini(key,model,system,msgs,onText){
-  const body={system_instruction:{parts:[{text:system}]},contents:msgs.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:2000}};
-  const ctl=new AbortController(); let timer=setTimeout(()=>ctl.abort(),40000);
+function badFor(e){
+  if(e.status===404||e.status===403||e.status===400)return 3600e3; // not usable with this key: skip for an hour
+  if(e.status===429)return 60e3;                                    // free limit: skip for a minute
+  if(e.status==="silent"||e.status===503||e.status===500)return 120e3;
+  return 0;
+}
+// Streams one model. onAlive fires as soon as Google sends anything (thoughts or text), so a working model is spotted fast.
+async function callGemini(key,model,system,msgs,onText,onAlive,ctl,thoughts=true){
+  const body={system_instruction:{parts:[{text:system}]},contents:msgs.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),
+    generationConfig:Object.assign({maxOutputTokens:2000},thoughts?{thinkingConfig:{includeThoughts:true}}:{})};
+  let alive=false, timer=setTimeout(()=>{ctl.why="silent";ctl.abort()},15000);
+  const idle=()=>{clearTimeout(timer);timer=setTimeout(()=>{ctl.why="stopped sending for 30 s";ctl.abort()},30000)};
   try{
     const r=await fetch(`${GAPI}/${model}:streamGenerateContent?alt=sse`,{method:"POST",signal:ctl.signal,headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify(body)});
-    if(!r.ok){const d=await r.json().catch(()=>({}));const e=new Error((d.error&&d.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
+    if(!r.ok){const d=await r.json().catch(()=>({}));const msg=(d.error&&d.error.message)||("HTTP "+r.status);
+      if(thoughts&&r.status===400&&/think/i.test(msg)){clearTimeout(timer);return callGemini(key,model,system,msgs,onText,onAlive,ctl,false)}
+      const e=new Error(msg);e.status=r.status;throw e}
     const reader=r.body.getReader(),dec=new TextDecoder();let buf="",text="";
     for(;;){
       const {value,done}=await reader.read(); if(done)break;
-      clearTimeout(timer); timer=setTimeout(()=>ctl.abort(),40000); // still receiving: extend the deadline
+      if(!alive){alive=true;onAlive&&onAlive()} idle();
       buf+=dec.decode(value,{stream:true});
       let k; while((k=buf.indexOf("\n"))>=0){
         const line=buf.slice(0,k).trim(); buf=buf.slice(k+1);
@@ -375,7 +394,34 @@ async function callGemini(key,model,system,msgs,onText){
     text=text.trim();
     if(!text){const e=new Error("Empty answer");e.status="empty";throw e}
     return text;
-  }finally{clearTimeout(timer)}
+  }catch(e){if(e.name==="AbortError"){e.why=ctl.why;if(ctl.why==="silent")e.status="silent"}throw e}
+  finally{clearTimeout(timer)}
+}
+// Races several models at once; the first that shows signs of life wins and the others are stopped.
+function race(key,models,system,msgs,onText,say,log){
+  return new Promise((resolve,reject)=>{
+    let winner=null, left=models.length; const t0=Date.now();
+    const ctls=models.map(()=>new AbortController());
+    const line=()=>[...log,`Trying ${models.join(", ")}... ${Math.round((Date.now()-t0)/1000)} s`].join("\n");
+    const tick=setInterval(()=>{if(!winner)say(line())},1000);
+    say(line());
+    models.forEach((m,k)=>{
+      callGemini(key,m,system,msgs,x=>{if(winner===m)onText(x)},()=>{
+        if(winner)return; winner=m; clearInterval(tick);
+        ctls.forEach((c,o)=>{if(o!==k){c.why="stopped: another model answered first";c.abort()}});
+        say([...log,`Answering with ${m}`].join("\n"));
+      },ctls[k]).then(t=>{if(winner===m)resolve({model:m,text:t})})
+      .catch(e=>{
+        left--;
+        if(winner&&winner!==m)return; // stopped because another model won
+        if(/api key/i.test(e.message||"")){clearInterval(tick);reject(new Error("Google says the key is not valid: "+e.message));return}
+        const ms=badFor(e); if(ms)markBad(m,ms);
+        log.push(`✕ ${m}: ${reason(e)}`);
+        if(winner===m)winner=null;
+        if(left===0){clearInterval(tick);resolve(null)} else if(!winner)say(line());
+      });
+    });
+  });
 }
 async function llm(system,msgs,onText,onStatus){
   const say=onStatus||(()=>{});
@@ -390,23 +436,14 @@ async function llm(system,msgs,onText,onStatus){
   const key=ls.get(GKEY);
   if(!key)throw new Error("No Gemini key yet. Open \"AI settings\" below and paste your key.");
   if(!gModels.length){say("Checking your key...");try{gModels=await listGemini(key)}catch(e){throw new Error("The key did not work: "+e.message)}}
-  const list=candidates(), log=[];
-  for(let n=0;n<list.length;n++){
-    const m=list[n], t0=Date.now(); let got=false;
-    const tick=setInterval(()=>{if(!got)say([...log,`Trying ${m} (${n+1} of ${list.length})... ${Math.round((Date.now()-t0)/1000)} s`].join("\n"))},1000);
-    say([...log,`Trying ${m} (${n+1} of ${list.length})...`].join("\n"));
-    try{
-      const t=await callGemini(key,m,system,msgs,x=>{got=true;say(`Answering with ${m}`);onText(x)});
-      clearInterval(tick); workingModel=m; say(`Answered by ${m}${log.length?" after "+log.length+" other model"+(log.length>1?"s":"")+" failed":""}`); return t;
-    }catch(e){
-      clearInterval(tick);
-      if(/api key/i.test(e.message||""))throw new Error("Google says the key is not valid: "+e.message);
-      log.push(`✕ ${m}: ${reason(e)}, trying the next model`);
-      say(log.join("\n"));
-      if(e.status===429||e.status===503)await new Promise(r=>setTimeout(r,800));
-    }
+  const {first,rest}=candidates(), log=[], t0=Date.now();
+  const batches=first.map(m=>[m]); for(let k=0;k<rest.length;k+=3)batches.push(rest.slice(k,k+3));
+  for(const b of batches){
+    const r=await race(key,b,system,msgs,onText,say,log);
+    if(r){store.set(WMOD,r.model);const sec=Math.round((Date.now()-t0)/1000);
+      say(`Answered by ${r.model} in ${sec} s${log.length?" ("+log.length+" model"+(log.length>1?"s":"")+" failed first)":""}. It will be tried first next time.`);return r.text}
   }
-  throw new Error("No Gemini model answered right now ("+list.length+" tried). This usually means the free limit is used up for the moment. Wait a minute and try again.");
+  throw new Error("No Gemini model answered right now ("+gModels.length+" tried). This usually means the free limit is used up for the moment. Wait a minute and try again.");
 }
 function splitPrompt(p){return {system:"You are an exam tutor for the course described below.",msgs:[{role:"user",content:p}]}}
 function statusEl(parent,before){let st=parent.querySelector(".ai-status");if(!st){st=document.createElement("div");st.className="ai-status";parent.insertBefore(st,before||null)}st.textContent="";return st}

@@ -16,7 +16,7 @@ The key is held only temporarily in the open browser tab and is deleted when you
 ## Privacy
 
 - No account, no server, no cookies, no analytics and no external fonts.
-- Draft answers and progress are saved only in your own browser (local storage). Delete them with "Delete my saved answers and progress" in the app.
+- Draft answers, progress and the names of the Gemini models that answered or failed recently are saved only in your own browser (local storage). Delete them with "Delete my saved answers and progress" in the app.
 - AI requests (question, your answer, chat message) go to Google's Gemini API with your own key, under Google's terms.
 - The page is hosted on GitHub Pages, which may log technical data such as IP addresses under GitHub's privacy statement.
 
