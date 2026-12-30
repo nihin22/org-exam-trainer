@@ -67,6 +67,7 @@ textarea:focus-visible,button:focus-visible,input:focus-visible{outline:2px soli
 .chatrow{display:flex;gap:8px}
 .chatrow input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:15px var(--body);background:var(--bg);color:var(--ink)}
 .note{color:var(--muted);font-size:13px}
+.ai-status{font:12px/1.5 var(--mono);color:var(--muted);white-space:pre-wrap;margin-bottom:6px}.ai-status:empty{display:none}
 details summary{cursor:pointer;font-weight:600}
 .tpl ol{margin:8px 0 0;padding-left:20px}
 @media (prefers-reduced-motion:no-preference){.panel{animation:in .25s ease-out}@keyframes in{from{transform:translateY(4px)}to{transform:none}}}
@@ -336,47 +337,84 @@ async function listGemini(key){
   return (d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&m.name.includes("gemini"))
     .map(m=>m.name.replace("models/","")).filter(n=>!SKIP.some(w=>n.includes(w)));
 }
+let workingModel=""; // the model that answered last time, tried first next time
 function candidates(){
   const chosen=ls.get(GMOD);
-  const order=[chosen,...gModels.filter(m=>m.includes("flash")&&!m.includes("lite")),...gModels.filter(m=>m.includes("flash")),...gModels];
-  return [...new Set(order.filter(Boolean))].slice(0,6);
+  const pro=gModels.filter(m=>m.includes("pro")), flash=gModels.filter(m=>m.includes("flash"));
+  const order=[chosen,workingModel,...flash.filter(m=>!m.includes("lite")),...flash,...pro,...gModels];
+  return [...new Set(order.filter(Boolean))];
 }
-async function callGemini(key,model,system,msgs){
+function reason(e){
+  if(e.name==="AbortError"||e.status==="timeout")return "no answer within 40 s";
+  if(e.status===429)return "over the free limit or busy (429)";
+  if(e.status===503||e.status===500)return "busy at Google ("+e.status+")";
+  if(e.status===404)return "not available for this key (404)";
+  if(e.status===403)return "not allowed for this key (403)";
+  if(e.status==="empty")return "empty answer";
+  return (e.status?e.status+": ":"")+(e.message||"error").slice(0,80);
+}
+async function callGemini(key,model,system,msgs,onText){
   const body={system_instruction:{parts:[{text:system}]},contents:msgs.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:2000}};
-  const r=await fetch(`${GAPI}/${model}:generateContent`,{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify(body)});
-  const d=await r.json().catch(()=>({}));
-  if(!r.ok){const e=new Error((d.error&&d.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
-  const parts=((d.candidates||[{}])[0].content||{}).parts||[];
-  const text=parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("\n").trim();
-  if(!text){const e=new Error("Empty answer");e.status=503;throw e}
-  return text;
+  const ctl=new AbortController(); let timer=setTimeout(()=>ctl.abort(),40000);
+  try{
+    const r=await fetch(`${GAPI}/${model}:streamGenerateContent?alt=sse`,{method:"POST",signal:ctl.signal,headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify(body)});
+    if(!r.ok){const d=await r.json().catch(()=>({}));const e=new Error((d.error&&d.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
+    const reader=r.body.getReader(),dec=new TextDecoder();let buf="",text="";
+    for(;;){
+      const {value,done}=await reader.read(); if(done)break;
+      clearTimeout(timer); timer=setTimeout(()=>ctl.abort(),40000); // still receiving: extend the deadline
+      buf+=dec.decode(value,{stream:true});
+      let k; while((k=buf.indexOf("\n"))>=0){
+        const line=buf.slice(0,k).trim(); buf=buf.slice(k+1);
+        if(!line.startsWith("data:"))continue;
+        try{const d=JSON.parse(line.slice(5));const parts=((d.candidates||[{}])[0].content||{}).parts||[];
+          const add=parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("");
+          if(add){text+=add;onText&&onText(text)}}catch(e){}
+      }
+    }
+    text=text.trim();
+    if(!text){const e=new Error("Empty answer");e.status="empty";throw e}
+    return text;
+  }finally{clearTimeout(timer)}
 }
-async function llm(system,msgs,onText){
+async function llm(system,msgs,onText,onStatus){
+  const say=onStatus||(()=>{});
   const prov=$("provider").value;
   if(prov==="claude"){
     if(!sample)throw new Error("Claude is only available when the app is opened inside Claude. Choose Gemini under AI settings.");
+    say("Asking Claude...");
     const input=[{role:"user",content:system+"\n\n"+msgs[0].content},...msgs.slice(1)];
-    try{const r=await sample(input,{onText:({text})=>onText(text),cache:false});return r.text}
+    try{const r=await sample(input,{onText:({text})=>{say("");onText(text)},cache:false});say("");return r.text}
     catch(e){throw new Error(e&&e.code==="rate_limited"?"Too many requests right now. Wait a minute.":"Claude could not answer ("+(e&&e.code||"error")+").")}
   }
   const key=ls.get(GKEY);
   if(!key)throw new Error("No Gemini key yet. Open \"AI settings\" below and paste your key.");
-  if(!gModels.length){try{gModels=await listGemini(key)}catch(e){throw new Error("The key did not work: "+e.message)}}
-  let last;
-  for(const m of candidates()){
-    for(let a=0;a<2;a++){
-      try{const t=await callGemini(key,m,system,msgs);return t}
-      catch(e){last=e;if(e.status===400||e.status===401||e.status===403)throw new Error("Gemini refused the request: "+e.message);
-        if(!(e.status===429||e.status>=500))break;if(a===0)await new Promise(r=>setTimeout(r,1500))}
+  if(!gModels.length){say("Checking your key...");try{gModels=await listGemini(key)}catch(e){throw new Error("The key did not work: "+e.message)}}
+  const list=candidates(), log=[];
+  for(let n=0;n<list.length;n++){
+    const m=list[n], t0=Date.now(); let got=false;
+    const tick=setInterval(()=>{if(!got)say([...log,`Trying ${m} (${n+1} of ${list.length})... ${Math.round((Date.now()-t0)/1000)} s`].join("\n"))},1000);
+    say([...log,`Trying ${m} (${n+1} of ${list.length})...`].join("\n"));
+    try{
+      const t=await callGemini(key,m,system,msgs,x=>{got=true;say(`Answering with ${m}`);onText(x)});
+      clearInterval(tick); workingModel=m; say(`Answered by ${m}${log.length?" after "+log.length+" other model"+(log.length>1?"s":"")+" failed":""}`); return t;
+    }catch(e){
+      clearInterval(tick);
+      if(/api key/i.test(e.message||""))throw new Error("Google says the key is not valid: "+e.message);
+      log.push(`✕ ${m}: ${reason(e)}, trying the next model`);
+      say(log.join("\n"));
+      if(e.status===429||e.status===503)await new Promise(r=>setTimeout(r,800));
     }
   }
-  throw new Error("All Gemini models are busy or over the free limit right now. Wait a minute and try again. ("+(last&&last.message||"")+")");
+  throw new Error("No Gemini model answered right now ("+list.length+" tried). This usually means the free limit is used up for the moment. Wait a minute and try again.");
 }
 function splitPrompt(p){return {system:"You are an exam tutor for the course described below.",msgs:[{role:"user",content:p}]}}
+function statusEl(parent,before){let st=parent.querySelector(".ai-status");if(!st){st=document.createElement("div");st.className="ai-status";parent.insertBefore(st,before||null)}st.textContent="";return st}
 async function ask(prompt,el){
-  el.hidden=false;const out=el.querySelector(".out");out.textContent="Thinking...";
+  el.hidden=false;const out=el.querySelector(".out");out.textContent="";
+  const st=statusEl(el,out);
   const {system,msgs}=splitPrompt(prompt);
-  try{const t=await llm(system,msgs,x=>{out.textContent=x});out.textContent=t;return t}
+  try{const t=await llm(system,msgs,x=>{out.textContent=x},x=>{st.textContent=x});out.textContent=t;return t}
   catch(e){out.textContent=e.message+" You can always use \"Show model answer\".";return null}
 }
 $("b-hint").onclick=()=>{
@@ -395,11 +433,12 @@ $("chatform").addEventListener("submit",async e=>{
   e.preventDefault();const v=$("chatin").value.trim();if(!v)return;$("chatin").value="";
   const x=q(),chat=$("chat");
   const me=document.createElement("div");me.className="msg me";me.textContent=v;chat.appendChild(me);
-  const ai=document.createElement("div");ai.className="msg ai";ai.textContent="Thinking...";chat.appendChild(ai);
+  const ai=document.createElement("div");ai.className="msg ai";chat.appendChild(ai);
   chatLog.push({role:"user",content:v});
   const sys=`${COURSE}\n\nYou are a patient tutor helping a student who is not a native English speaker prepare for this exam. Current practice question: ${x.title}. Case: ${x.case||"(none)"}. Task: ${x.task}. Model key points: ${x.model.join(" | ")}. Student's draft: ${$("answer").value||"(empty)"}.\nAnswer in Danish with theory terms in English, short and concrete (max 150 words), with a small example when useful. Do not just give the full model answer unless asked.`;
   $("chatbtn").disabled=true;
-  try{const t=await llm(sys,chatLog.slice(),x=>{ai.textContent=x});ai.textContent=t;chatLog.push({role:"assistant",content:t})}
+  const st=document.createElement("div");st.className="ai-status";chat.insertBefore(st,ai);ai.textContent="";
+  try{const t=await llm(sys,chatLog.slice(),x=>{ai.textContent=x},x=>{st.textContent=x});ai.textContent=t;chatLog.push({role:"assistant",content:t})}
   catch(err){ai.textContent=err.message;chatLog.pop()}
   $("chatbtn").disabled=false;
 });
