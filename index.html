@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Organization Exam Trainer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a study desk. Left rail = question list by module; main = one question card with answer pad and Claude's feedback. */
+:root{
+  --bg:#f3f4f1; --surface:#ffffff; --ink:#1d2421; --muted:#5d6862; --line:#d9ddd6;
+  --accent:#2f6b4f; --accent-soft:#e3efe7; --warn:#a4561b; --warn-soft:#f7eadf; --good:#2f6b4f;
+  --m1:#3b6ea8; --m2:#2f6b4f; --m3:#8a5a9e;
+  --display:"Fraunces",Georgia,serif; --body:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#141917; --surface:#1c2320; --ink:#e6ebe7; --muted:#9aa59f; --line:#2f3934;
+  --accent:#7cc39c; --accent-soft:#22332a; --warn:#e0a06e; --warn-soft:#3a2a1e; --good:#7cc39c;
+  --m1:#82aee0; --m2:#7cc39c; --m3:#c59bd8; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141917; --surface:#1c2320; --ink:#e6ebe7; --muted:#9aa59f; --line:#2f3934;
+  --accent:#7cc39c; --accent-soft:#22332a; --warn:#e0a06e; --warn-soft:#3a2a1e; --good:#7cc39c;
+  --m1:#82aee0; --m2:#7cc39c; --m3:#c59bd8; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--body);margin:0}
+.wrap{max-width:1180px;margin:0 auto;padding-block:20px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:12px;margin-bottom:18px}
+h1{font:700 clamp(26px,4vw,36px)/1.1 var(--display);margin:0;text-wrap:balance}
+.sub{color:var(--muted);margin:4px 0 0}
+.stats{display:flex;gap:16px;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+.stats b{color:var(--ink);font-size:18px;display:block}
+.layout{display:grid;grid-template-columns:290px minmax(0,1fr);gap:20px}
+@media (max-width:820px){.layout{grid-template-columns:1fr}}
+nav{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;align-self:start;max-height:80vh;overflow:auto}
+@media (max-width:820px){nav{max-height:none}}
+.filters{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.chip{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:999px;padding:4px 10px;font:500 12px var(--body);cursor:pointer}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+.qlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.qlist button{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);padding:7px 8px;border-radius:6px;cursor:pointer;display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:8px;align-items:center;font:14px/1.3 var(--body)}
+.qlist button:hover{background:var(--accent-soft)}
+.qlist button[aria-current="true"]{background:var(--accent-soft);font-weight:600}
+.dot{width:8px;height:8px;border-radius:50%}
+.done{font:500 11px var(--mono);color:var(--good)}
+main{display:flex;flex-direction:column;gap:16px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:20px}
+.meta{display:flex;flex-wrap:wrap;gap:8px;font:500 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.tag{padding:4px 7px;border-radius:4px;border:1px solid var(--line)}
+.case{background:var(--bg);border-left:3px solid var(--accent);padding:10px 14px;margin:12px 0;border-radius:0 6px 6px 0;white-space:pre-wrap}
+h2{font:600 20px/1.3 var(--display);margin:0;text-wrap:balance}
+.time{color:var(--muted);font-size:13px;margin-top:6px}
+textarea{width:100%;min-height:170px;border:1px solid var(--line);border-radius:8px;padding:12px;font:15px/1.5 var(--body);background:var(--bg);color:var(--ink);resize:vertical}
+textarea:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.btn{border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:8px 14px;border-radius:7px;font:500 14px var(--body);cursor:pointer}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.btn:disabled{opacity:.5;cursor:default}
+.count{color:var(--muted);font-size:12px;margin-left:auto;font-variant-numeric:tabular-nums}
+.out{white-space:pre-wrap}
+.out h3{font:600 15px var(--body);margin:0 0 6px}
+.panel{border-radius:8px;padding:14px 16px}
+.panel.hint{background:var(--warn-soft)}
+.panel.fb{background:var(--accent-soft)}
+.panel.model{background:var(--bg);border:1px solid var(--line)}
+.panel ul{margin:6px 0 0;padding-left:20px}
+.chat{display:flex;flex-direction:column;gap:8px}
+.msg{padding:10px 12px;border-radius:8px;white-space:pre-wrap}
+.msg.me{background:var(--bg);align-self:flex-end;max-width:85%}
+.msg.ai{background:var(--accent-soft);max-width:95%}
+.chatrow{display:flex;gap:8px}
+.chatrow input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;padding:8px 10px;font:15px var(--body);background:var(--bg);color:var(--ink)}
+.note{color:var(--muted);font-size:13px}
+details summary{cursor:pointer;font-weight:600}
+.tpl ol{margin:8px 0 0;padding-left:20px}
+@media (prefers-reduced-motion:no-preference){.panel{animation:in .25s ease-out}@keyframes in{from{transform:translateY(4px)}to{transform:none}}}
+</style>
+
+<div class="wrap">
+<header>
+  <div>
+    <h1>Organization Exam Trainer</h1>
+    <p class="sub">Advanced Principles of Organization · short exam-style questions built from the 2020-2023 exams</p>
+  </div>
+  <div class="stats" aria-live="polite">
+    <div><b id="st-done">0</b>answered</div>
+    <div><b id="st-total">0</b>questions</div>
+  </div>
+</header>
+
+<div class="layout">
+<nav aria-label="Questions">
+  <div class="filters" id="filters"></div>
+  <ul class="qlist" id="qlist"></ul>
+</nav>
+
+<main>
+  <section class="card" id="qcard">
+    <div class="meta" id="qmeta"></div>
+    <h2 id="qtitle"></h2>
+    <div class="case" id="qcase" hidden></div>
+    <p id="qtask" style="margin:10px 0 0;font-weight:500"></p>
+    <p class="time" id="qtime"></p>
+  </section>
+
+  <section class="card">
+    <label for="answer" style="font-weight:600;display:block;margin-bottom:6px">Your answer (write in English, as at the exam)</label>
+    <textarea id="answer" placeholder="Name the concept, define it, link it to the case detail, explain the mechanism, and end with the consequence or recommendation."></textarea>
+    <div class="row">
+      <button class="btn primary" id="b-feedback">Get feedback</button>
+      <button class="btn" id="b-hint">Hint</button>
+      <button class="btn" id="b-model">Show model answer</button>
+      <button class="btn" id="b-next">Next question</button>
+      <span class="count" id="wc">0 words</span>
+    </div>
+    <p class="note" id="ai-note" hidden>No AI connected. Add your Gemini API key under "AI settings" below, or use "Show model answer" and compare yourself.</p>
+  </section>
+
+  <section class="panel hint" id="hint" hidden><div class="out"></div></section>
+  <section class="panel fb" id="fb" hidden aria-live="polite"><div class="out"></div></section>
+  <section class="panel model" id="model" hidden></section>
+
+  <section class="card" id="chatcard">
+    <h2 style="font-size:17px">Stuck? Ask about this question</h2>
+    <p class="note" style="margin:4px 0 10px">E.g. "What is the difference between hold-up and moral hazard?" or "How do I start the answer?"</p>
+    <div class="chat" id="chat"></div>
+    <form class="chatrow" id="chatform" style="margin-top:10px">
+      <input id="chatin" autocomplete="off" placeholder="Ask in Danish or English">
+      <button class="btn primary" id="chatbtn">Ask</button>
+    </form>
+  </section>
+
+  <details class="card" id="settings">
+    <summary>AI settings <span class="note" id="ai-status" style="font-weight:400"></span></summary>
+    <div style="display:flex;flex-direction:column;gap:10px;margin-top:12px">
+      <label for="provider" style="font-weight:600">Which AI should answer?</label>
+      <select id="provider" class="btn" style="text-align:left">
+        <option value="gemini">Gemini (my own API key)</option>
+        <option value="claude">Claude (only when opened inside Claude)</option>
+      </select>
+      <label for="gkey" style="font-weight:600">Gemini API key</label>
+      <div class="chatrow">
+        <input id="gkey" type="password" autocomplete="off" placeholder="Paste your key from aistudio.google.com/apikey">
+        <button class="btn primary" id="gsave" type="button">Save and test</button>
+        <button class="btn" id="gforget" type="button">Forget key</button>
+      </div>
+      <label for="gmodel" style="font-weight:600">Gemini model</label>
+      <select id="gmodel" class="btn" style="text-align:left"><option value="">Automatic (picks a model that is free)</option></select>
+      <p class="note" style="margin:0">The key is never saved: it is kept only while this page is open and is sent only to Google. Paste it again after closing or reloading the page. Get a free key at aistudio.google.com/apikey (sign in with your Google account, then "Create API key").</p>
+    </div>
+  </details>
+
+  <details class="card tpl">
+    <summary>Answer template that earns marks</summary>
+    <ol>
+      <li><b>Concept</b>: name it and define it, with the source (e.g. Williamson 1991).</li>
+      <li><b>Case evidence</b>: quote the planted detail.</li>
+      <li><b>Mechanism</b>: why the problem arises here.</li>
+      <li><b>Consequence</b>: what it costs (lost investment, lost coordination, weak effort).</li>
+      <li><b>Solution and its cost</b>: "This comes at the cost of ..., which is acceptable because ...".</li>
+    </ol>
+    <p class="note">Common mistakes: listing theories without applying them; no cost of the recommendation; mixing up moral hazard (hidden action, after contract) and adverse selection (hidden type, before); calling hold-up itself inefficient (the anticipation of it causes underinvestment).</p>
+  </details>
+</main>
+</div>
+</div>
+
+<script>
+const M = {1:{name:"Coordination",c:"var(--m1)"},2:{name:"Cooperation",c:"var(--m2)"},3:{name:"Competence",c:"var(--m3)"}};
+const Q = [
+// ---------- Case detail -> concept (2-3 min) ----------
+{id:"d1",m:2,type:"Spot the concept",exam:"E21 Taxi Inc.",min:3,
+ title:"Painted cars",case:"Drivers lease a taxi license from Taxi Inc. and must have their own car painted in Taxi Inc.'s colours, at their own expense.",
+ task:"Which concept does the paint requirement point to, and why does it help Taxi Inc.?",
+ model:["Specific investment by the driver: the paint is worth little outside the relation with Taxi Inc. (asset specificity, Williamson).","It works as a hostage / credible commitment: a driver who would lose the paint investment if terminated has less incentive to free ride on the brand.","Mechanism: the threat of termination makes the quasi-rent at stake larger, so the relation becomes self-enforcing.","Trade-off: drivers bear more risk and may demand a lower lease price."]},
+{id:"d2",m:2,type:"Spot the concept",exam:"E20R ProfServic.",min:3,
+ title:"Pay as a share of firm profits",case:"All consultants in four very different divisions receive a bonus equal to a fixed percentage of total firm profits.",
+ task:"Name the main incentive problem and explain the mechanism in 3-4 sentences.",
+ model:["Team-based pay at firm level gives the 1/n problem: each consultant bears the full cost of extra effort but gets only a tiny share of the gain, so free riding.","Firm profit is a noisy measure of one person's effort (high σ²), so by the β* formula the incentive should be weak, and the bonus mainly adds risk.","Divisions differ, so one system ignores differences in measurability and risk.","Better: division- or team-level measures, with monitoring or peer pressure."]},
+{id:"d3",m:2,type:"Spot the concept",exam:"E21R Clarity Spectacles",min:3,
+ title:"One-month termination clause",case:"Clarity can end its exclusive contract with any optician at one month's notice.",
+ task:"What does the short notice period do for the relationship? Use theory.",
+ model:["It is a self-enforcement mechanism: the optician earns a quasi-rent from the relation (brand, training, exclusive territory) that is lost on termination.","Because effort (best selling effort, service) is unobservable, the termination threat disciplines the optician (moral hazard).","Cost: it weakens the optician's own incentive to make specific investments, since it can lose them quickly (hold-up from Clarity's side)."]},
+{id:"d4",m:1,type:"Spot the concept",exam:"E20 Mega Freight Terminal",min:3,
+ title:"Many specialised suppliers",case:"The ministry will run the construction itself, using many specialised suppliers working on cutting-edge technology that must fit together.",
+ task:"Which coordination concepts should the answer use? Name two and link them to the case.",
+ model:["Reciprocal interdependence (Thompson 1967): suppliers' outputs depend on each other in both directions, which requires mutual adjustment, the most costly mechanism.","Coordination neglect (Heath & Staudenmayer 2000): parties focus on dividing the work and underestimate integration.","Architectural knowledge (Takeishi 2002): the integrator (the ministry) needs knowledge of how components fit together, which it may lack.","Consequence: delays, rework, cost overruns."]},
+{id:"d5",m:3,type:"Spot the concept",exam:"E23 ABC Inc.",min:3,
+ title:"Demand dropped 30%",case:"Demand for ABC's plastics fell 30%, and plants now run below capacity. Divisions start cutting costs locally.",
+ task:"Which behavioural-theory concepts explain the reaction?",
+ model:["Performance below the aspiration level triggers problemistic search (Cyert & March 1963).","Search is local, near the symptom (cost cutting in each division), and stops at the first satisfactory solution (satisficing).","Loss of organizational slack removes the buffer that used to absorb conflict between divisions, so sub-goal conflicts surface.","Implication: headquarters may need to steer search beyond local fixes."]},
+{id:"d6",m:3,type:"Spot the concept",exam:"E23 ABC Inc.",min:2,
+ title:"Same division for 20 years",case:"Most employees have worked in the same division for their whole career, and divisions guard their information.",
+ task:"Name two concepts and what they imply for centralising.",
+ model:["Routines (Nelson & Winter 1982) and thought worlds (Dougherty 1992): divisions see problems differently, which makes integration hard.","Specific human capital and sub-goal pursuit / influence costs: guarding information hinders knowledge integration.","Implication: centralising will meet resistance and coordination costs; it needs integrating mechanisms (cross-unit teams, liaison roles)."]},
+// ---------- Definitions (1-2 min) ----------
+{id:"f1",m:2,type:"Define",min:2,title:"Hold-up",task:"Define hold-up and explain why it leads to inefficiency.",
+ model:["After a party has made a relation-specific investment, the other party can renegotiate terms and capture part of the quasi-surplus.","The hold-up itself is only a redistribution.","The inefficiency comes from the anticipation: knowing this, the investor underinvests ex ante.","Remedies: integration, long-term contracts, hostages, ownership of the specific asset."]},
+{id:"f2",m:2,type:"Define",min:2,title:"Moral hazard vs. adverse selection",task:"Explain the difference with one example of each from a firm.",
+ model:["Moral hazard: hidden action after the contract; e.g. a salesperson on a fixed wage who shirks.","Adverse selection: hidden characteristics before the contract; e.g. low-ability applicants accept a job with a high fixed wage.","Remedies differ: incentives and monitoring for moral hazard; screening, signalling and self-selection contracts for adverse selection."]},
+{id:"f3",m:2,type:"Define",min:2,title:"The four determinants of β*",task:"State the optimal incentive intensity and its four determinants.",
+ model:["β* = P'(e) / (1 + r·σ²·C''(e)) (Milgrom & Roberts 1992).","Stronger incentives when: extra effort is valuable (P'), the agent is not very risk averse (r low), the measure is precise (σ² low), and effort responds strongly to incentives (C'' low).","Informativeness principle: add any measure that reduces noise, e.g. relative performance evaluation."]},
+{id:"f4",m:2,type:"Define",min:2,title:"Multitasking",task:"What is the multitasking problem, and what does it imply for incentive design?",
+ model:["Holmström & Milgrom: when an agent has several tasks and only some are measurable, strong incentives on the measurable tasks pull effort away from the unmeasurable ones (quality, knowledge sharing).","Implication: weaker incentives overall, equal compensation across tasks, or task bundling (separate jobs for measurable and unmeasurable tasks)."]},
+{id:"f5",m:2,type:"Define",min:2,title:"Residual rights of control",task:"What is ownership according to property rights theory, and who should own the asset?",
+ model:["Ownership = residual rights of control: the right to decide over the asset in situations the contract does not cover (Grossman-Hart-Moore).","Ownership gives bargaining power ex post and thus incentives to make non-contractible specific investments ex ante.","Give ownership to the party whose specific, non-contractible investment matters most for value. The owner also gets residual income, so takes care of the asset."]},
+{id:"f6",m:2,type:"Define",min:2,title:"Hybrid governance",task:"Define the hybrid form and when it is the right choice.",
+ model:["Williamson (1991): a form between market and hierarchy (long-term contracts, franchising, alliances, JVs).","Medium-powered incentives, medium administrative control; adaptation requires mutual consent.","Fits intermediate asset specificity, or high specificity when uncertainty is low; breaks down when frequent unforeseen adaptation is needed."]},
+{id:"f7",m:1,type:"Define",min:2,title:"Coordination vs. cooperation problem",task:"Distinguish the two problems and name a typical solution for each.",
+ model:["Coordination problem (Puranam 2018): actors want to act together but cannot predict each other's actions; solved by coordination mechanisms (standardisation, plans, mutual adjustment, common knowledge).","Cooperation problem: interests differ, so actors lack motivation to contribute; solved by governance (incentives, monitoring, ownership).","Exam point: most cases have both sides; use one theory for each."]},
+{id:"f8",m:1,type:"Define",min:2,title:"Pooled, sequential, reciprocal",task:"Define Thompson's three interdependence types and the matching coordination mechanism.",
+ model:["Pooled: units contribute to a common whole but do not exchange directly; standardisation / rules.","Sequential: the output of one unit is the input of the next; plans and schedules.","Reciprocal: outputs flow both ways; mutual adjustment, the most costly mechanism.","Structure should group the most interdependent units together."]},
+{id:"f9",m:3,type:"Define",min:2,title:"Routines: memory and inertia",task:"Why are routines both an asset and a problem?",
+ model:["Routines (Nelson & Winter 1982) are repetitive patterns of interdependent actions; they store organizational knowledge and make coordination cheap.","But they are a source of inertia: hard to change, and a firm can fall into a competency trap where it keeps improving the old routine instead of learning the new.","Exam use: building a new capability inside an old organisation risks old routines dominating."]},
+{id:"f10",m:2,type:"Define",min:2,title:"Quasi-surplus",task:"Define quasi-surplus and link it to self-enforcing contracts.",
+ model:["Quasi-surplus (quasi-rent) = value of the asset in its current use minus its value in the next-best use.","This is what parties bargain over ex post, and what can be held up.","If each party loses quasi-rent when the relation ends, the threat of termination makes cooperation self-enforcing."]},
+// ---------- Short application (5-8 min) ----------
+{id:"a1",m:2,type:"Apply",exam:"E23R OEITC",min:6,
+ title:"In-source or keep outsourced?",case:"OEITC outsourced six processes. One of them, maintenance of customised testing devices located in old buildings with non-standard layouts, now causes delays and disputes with the supplier.",
+ task:"Should this process be brought back in-house? Give a TCE argument and one cost of in-sourcing.",
+ model:["Asset specificity: customised devices and site-specific knowledge of non-standard buildings make the supplier's and OEITC's investments relation-specific.","Uncertainty: unforeseen problems in old buildings make complete contracts impossible, so disputes and haggling (hold-up risk).","High specificity + high uncertainty → hierarchy (Williamson 1991): adaptation by authority instead of renegotiation.","Cost: weaker incentives and bureaucracy, loss of the supplier's scale; acceptable because adaptation is what matters here."]},
+{id:"a2",m:2,type:"Apply",exam:"E21 Taxi Inc.",min:6,
+ title:"Fixed wage vs. residual claimant",case:"Setup A: drivers are employees on a fixed wage. Setup C: drivers lease the license and keep all fares above the lease fee.",
+ task:"Compare the incentives for effort and for taking care of the car in the two setups.",
+ model:["A: fixed wage = β = 0, so weak effort incentives (moral hazard), but the firm bears the risk; needs monitoring.","C: the driver is residual claimant (β = 1), strong effort incentives, but bears all the demand risk.","Car care: in C the driver gets the residual income from the car's condition (if they own it), so takes care of it; in A nobody does.","Brand: in C drivers may free ride on the common brand (rude service, overcharging), since the brand cost is shared."]},
+{id:"a3",m:1,type:"Apply",exam:"E22 ABC Trucks",min:6,
+ title:"Hire a team or form an alliance?",case:"ABC Trucks wants to enter electric heavy trucks. Option 1: hire engineers to build the capability in-house. Option 2: an alliance with a battery firm.",
+ task:"Give one main advantage and one main challenge of each option.",
+ model:["Hire: full control and own knowledge base; but slow, tacit collective knowledge cannot be bought with individuals, and old diesel routines may dominate (competency trap).","Alliance (hybrid): fast access to complementary knowledge and shared risk; but appropriation and hold-up hazards, adaptation needs mutual consent, and tacit knowledge transfers poorly (absorptive capacity needed).","Recommendation logic: the more architectural knowledge ABC needs to integrate battery and truck, the more it needs in-house knowledge."]},
+{id:"a4",m:2,type:"Apply",exam:"E21R Clarity Spectacles",min:6,
+ title:"Exclusive dealing on efficiency grounds",case:"Clarity invests in brand advertising and trains opticians. It demands that opticians sell only Clarity frames.",
+ task:"Give an efficiency argument for exclusive dealing.",
+ model:["Free riding: without exclusivity, an optician could use Clarity's training and brand to attract customers and then sell a cheaper rival frame.","The anticipated free riding would make Clarity underinvest in training and brand.","Exclusivity protects Clarity's specific investment and aligns the optician's selling effort, which is unobservable (moral hazard).","Cost: less choice for customers and weaker competition; justified when the investments are large and specific."]},
+{id:"a5",m:1,type:"Apply",exam:"E23 ABC Inc.",min:7,
+ title:"Keep the M-form or centralise?",case:"ABC's divisions share key customers and a production technology, but each is run as an independent profit centre.",
+ task:"Give one argument for and one against centralising, and recommend.",
+ model:["For: the M-form works with pooled interdependence (Williamson 1985); here there is reciprocal interdependence (shared customers and technology) that profit centres leave uncoordinated.","Against: centralising overloads headquarters, weakens divisional incentives and loses local knowledge (delegation trade-off).","Recommendation: keep divisions for separable activities, but centralise or create joint units for the shared technology and key accounts; cost: some loss of divisional accountability."]},
+{id:"a6",m:2,type:"Apply",exam:"E22R Taxi-Driver",min:6,
+ title:"The guarantee nobody honours",case:"Half the taxis are company-owned, half are independents on 50/50 profit sharing. The company's on-time guarantee is often not honoured, and reputation falls.",
+ task:"Explain why the guarantee is not honoured and suggest one fix.",
+ model:["Who bears the cost? Honouring the guarantee costs the individual driver, while the benefit (reputation) is shared across all cars: brand free riding.","Independents with 50/50 sharing bear half the cost but get only a small share of brand value; short termination options weaken the threat.","Fix: make drivers pay for breaches directly, monitor (customer complaints), or let the company own more cars in the core segment (plural form). Cost: monitoring and weaker driver incentives."]},
+{id:"a7",m:1,type:"Apply",exam:"E20 Mega Freight Terminal",min:7,
+ title:"Organising the mega project",case:"The ministry will manage the terminal project itself, contracting many suppliers whose work must fit together.",
+ task:"Propose two organising mechanisms and say what each solves.",
+ model:["A system integrator with architectural knowledge (Takeishi 2002): solves the coordination problem across suppliers; if the ministry lacks it, hire or buy it.","Modular design with clear interfaces: reduces reciprocal interdependence and the need for mutual adjustment.","Relational / incentive contracts with key suppliers (hybrid): limits hold-up from incomplete contracts.","Cost: integrator capabilities are expensive, and modularity limits later redesign."]},
+{id:"a8",m:2,type:"Apply",exam:"E20R ProfServic.",min:7,
+ title:"Redesign pay for one division",case:"In the IT-implementation division, project results are clearly measurable per team, but knowledge sharing across teams matters for future projects.",
+ task:"Design the reward system for this division in 4-5 sentences.",
+ model:["Use team-level pay for measurable project results: σ² is low at team level, so β can be relatively high.","Team pay creates free riding within teams; small teams and peer monitoring limit it.","Multitasking: knowledge sharing is hard to measure, so do not set β too high; add a subjective evaluation or a separate reward for sharing.","Cost: subjective evaluation invites influence activities; acceptable if criteria are clear."]},
+// ---------- Exam-structure practice ----------
+{id:"s1",m:2,type:"Exam structure",exam:"Any exam",min:4,
+ title:"Write the introduction",case:"Case: a firm must decide whether to keep its sales force as employees or switch to independent agents on commission.",
+ task:"Write the introduction (3-5 sentences) as you would at the exam.",
+ model:["Restate the decision: employees vs. independent agents.","Name the problem types: cooperation (agency: effort is hidden) and possibly TCE (specific customer relations).","Name the theories: agency theory (β*, multitasking) and TCE / property rights (who owns the customer relations).","State the conclusion in one sentence."]},
+{id:"s2",m:2,type:"Exam structure",exam:"Any exam",min:4,
+ title:"The trade-off sentence",case:"You have recommended vertical integration of a key supplier.",
+ task:"Write the cost-of-recommendation paragraph (2-3 sentences).",
+ model:["Name the costs of integration: weaker (low-powered) incentives, bureaucracy, influence costs, loss of the supplier's scale economies.","Explain why they are acceptable here (high specificity and uncertainty make adaptation more important).","Say how the costs are limited (e.g. keep a performance bonus, benchmark against outside suppliers)."]},
+{id:"s3",m:1,type:"Exam structure",exam:"Any exam",min:4,
+ title:"When theories disagree",case:"TCE says integrate the activity; the knowledge argument says the supplier has capabilities you cannot build.",
+ task:"Write the synthesising paragraph that resolves the conflict.",
+ model:["State the conflict explicitly: TCE points to hierarchy, capabilities point to market.","Weigh them using the case: how specific and uncertain vs. how hard to build the capability.","Possible synthesis: a hybrid (long-term contract, minority stake) or keep enough in-house knowledge (architectural knowledge) to manage the supplier.","Conclude on balance."]},
+];
+
+const KEY="orgExamTrainer.v1";
+let state={cur:Q[0].id,filter:0,answers:{},done:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s)state=Object.assign(state,s)}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}};
+const $=id=>document.getElementById(id);
+const q=()=>Q.find(x=>x.id===state.cur)||Q[0];
+let sample=null, chatLog=[];
+
+function renderFilters(){
+  const f=$("filters");f.textContent="";
+  [[0,"All"],[1,"Coordination"],[2,"Cooperation"],[3,"Competence"]].forEach(([v,l])=>{
+    const b=document.createElement("button");b.className="chip";b.textContent=l;b.setAttribute("aria-pressed",String(state.filter===v));
+    b.onclick=()=>{state.filter=v;save();renderFilters();renderList()};f.appendChild(b)});
+}
+function renderList(){
+  const ul=$("qlist");ul.textContent="";
+  Q.filter(x=>!state.filter||x.m===state.filter).forEach(x=>{
+    const li=document.createElement("li"),b=document.createElement("button");
+    b.setAttribute("aria-current",String(x.id===state.cur));
+    const d=document.createElement("span");d.className="dot";d.style.background=M[x.m].c;
+    const t=document.createElement("span");t.textContent=x.title;
+    const s=document.createElement("span");s.className="done";s.textContent=state.done[x.id]?"done":x.min+" min";
+    b.append(d,t,s);b.onclick=()=>open(x.id);li.appendChild(b);ul.appendChild(li)});
+  $("st-done").textContent=Object.keys(state.done).length;$("st-total").textContent=Q.length;
+}
+function open(id){
+  state.cur=id;save();chatLog=[];$("chat").textContent="";
+  const x=q();
+  const meta=$("qmeta");meta.textContent="";
+  [[M[x.m].name,M[x.m].c],[x.type],[x.exam||""]].filter(a=>a[0]).forEach(([t,c])=>{const s=document.createElement("span");s.className="tag";s.textContent=t;if(c)s.style.color=c;meta.appendChild(s)});
+  $("qtitle").textContent=x.title;
+  $("qcase").hidden=!x.case;$("qcase").textContent=x.case||"";
+  $("qtask").textContent=x.task;$("qtime").textContent="Aim for about "+x.min+" minutes.";
+  $("answer").value=state.answers[id]||"";wc();
+  ["hint","fb","model"].forEach(p=>$(p).hidden=true);
+  renderList();
+}
+function wc(){const n=($("answer").value.trim().match(/\S+/g)||[]).length;$("wc").textContent=n+" words"}
+$("answer").addEventListener("input",()=>{state.answers[state.cur]=$("answer").value;save();wc()});
+
+function showModel(){
+  const x=q(),p=$("model");p.textContent="";
+  const h=document.createElement("h3");h.textContent="Model answer: key points";h.style.cssText="font:600 15px var(--body);margin:0 0 6px";
+  const ul=document.createElement("ul");x.model.forEach(m=>{const li=document.createElement("li");li.textContent=m;ul.appendChild(li)});
+  p.append(h,ul);p.hidden=false;
+}
+$("b-model").onclick=showModel;
+$("b-next").onclick=()=>{const list=Q.filter(x=>!state.filter||x.m===state.filter);const i=list.findIndex(x=>x.id===state.cur);open(list[(i+1)%list.length].id);window.scrollTo({top:0,behavior:"smooth"})};
+
+const COURSE="Course: Advanced Principles of Organization. Written 3-hour case exam in English. Modules: 1 coordination (Puranam 2018, Thompson interdependence, coordination neglect, architectural knowledge Takeishi), 2 cooperation (agency theory, Milgrom & Roberts beta*, multitasking, team production; TCE Williamson asset specificity, hold-up, hybrids; property rights), 3 competence (Cyert & March behavioural theory, routines Nelson & Winter, thought worlds Dougherty). Marks are earned by: naming and defining the concept with source, linking it to the planted case detail, explaining the mechanism, the consequence, and for recommendations the cost/trade-off.";
+
+// ---------- AI layer: Gemini with the user's own key, or Claude when opened inside Claude ----------
+const GKEY="orgExamTrainer.geminiKey", GMOD="orgExamTrainer.geminiModel", PROV="orgExamTrainer.provider";
+let memKey=""; // the API key lives only in memory and is forgotten when the page is closed or reloaded
+const ls={get:k=>{if(k===GKEY)return memKey;try{return localStorage.getItem(k)||""}catch(e){return ""}},set:(k,v)=>{if(k===GKEY){memKey=v||"";return}try{v?localStorage.setItem(k,v):localStorage.removeItem(k)}catch(e){}}};
+const GAPI="https://generativelanguage.googleapis.com/v1beta/models";
+const SKIP=["embed","tts","image","audio","live","aqa","vision","learnlm","gemma"];
+let gModels=[];
+async function listGemini(key){
+  const r=await fetch(GAPI+"?pageSize=200",{headers:{"x-goog-api-key":key}});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error((d.error&&d.error.message)||("HTTP "+r.status));
+  return (d.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")&&m.name.includes("gemini"))
+    .map(m=>m.name.replace("models/","")).filter(n=>!SKIP.some(w=>n.includes(w)));
+}
+function candidates(){
+  const chosen=ls.get(GMOD);
+  const order=[chosen,...gModels.filter(m=>m.includes("flash")&&!m.includes("lite")),...gModels.filter(m=>m.includes("flash")),...gModels];
+  return [...new Set(order.filter(Boolean))].slice(0,6);
+}
+async function callGemini(key,model,system,msgs){
+  const body={system_instruction:{parts:[{text:system}]},contents:msgs.map(m=>({role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]})),generationConfig:{maxOutputTokens:2000}};
+  const r=await fetch(`${GAPI}/${model}:generateContent`,{method:"POST",headers:{"content-type":"application/json","x-goog-api-key":key},body:JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error((d.error&&d.error.message)||("HTTP "+r.status));e.status=r.status;throw e}
+  const parts=((d.candidates||[{}])[0].content||{}).parts||[];
+  const text=parts.filter(p=>p.text&&!p.thought).map(p=>p.text).join("\n").trim();
+  if(!text){const e=new Error("Empty answer");e.status=503;throw e}
+  return text;
+}
+async function llm(system,msgs,onText){
+  const prov=$("provider").value;
+  if(prov==="claude"){
+    if(!sample)throw new Error("Claude is only available when the app is opened inside Claude. Choose Gemini under AI settings.");
+    const input=[{role:"user",content:system+"\n\n"+msgs[0].content},...msgs.slice(1)];
+    try{const r=await sample(input,{onText:({text})=>onText(text),cache:false});return r.text}
+    catch(e){throw new Error(e&&e.code==="rate_limited"?"Too many requests right now. Wait a minute.":"Claude could not answer ("+(e&&e.code||"error")+").")}
+  }
+  const key=ls.get(GKEY);
+  if(!key)throw new Error("No Gemini key yet. Open \"AI settings\" below and paste your key.");
+  if(!gModels.length){try{gModels=await listGemini(key)}catch(e){throw new Error("The key did not work: "+e.message)}}
+  let last;
+  for(const m of candidates()){
+    for(let a=0;a<2;a++){
+      try{const t=await callGemini(key,m,system,msgs);return t}
+      catch(e){last=e;if(e.status===400||e.status===401||e.status===403)throw new Error("Gemini refused the request: "+e.message);
+        if(!(e.status===429||e.status>=500))break;if(a===0)await new Promise(r=>setTimeout(r,1500))}
+    }
+  }
+  throw new Error("All Gemini models are busy or over the free limit right now. Wait a minute and try again. ("+(last&&last.message||"")+")");
+}
+function splitPrompt(p){return {system:"You are an exam tutor for the course described below.",msgs:[{role:"user",content:p}]}}
+async function ask(prompt,el){
+  el.hidden=false;const out=el.querySelector(".out");out.textContent="Thinking...";
+  const {system,msgs}=splitPrompt(prompt);
+  try{const t=await llm(system,msgs,x=>{out.textContent=x});out.textContent=t;return t}
+  catch(e){out.textContent=e.message+" You can always use \"Show model answer\".";return null}
+}
+$("b-hint").onclick=()=>{
+  const x=q();
+  ask(`${COURSE}\n\nThe student is stuck on this exam-style question and wants a HINT, not the answer.\nQuestion: ${x.title}\nCase: ${x.case||"(none)"}\nTask: ${x.task}\nKey points of the model answer (do NOT reveal them directly): ${x.model.join(" | ")}\nStudent's draft so far: ${$("answer").value||"(empty)"}\n\nWrite in Danish (keep theory terms in English). Give 2-3 short guiding hints: which detail in the case to look at and which concept or author to think about, as questions. Max 80 words. No model answer.`,$("hint"));
+};
+$("b-feedback").onclick=async()=>{
+  const x=q(),a=$("answer").value.trim();
+  if(a.length<20){$("fb").hidden=false;$("fb").querySelector(".out").textContent="Write an answer first (a few sentences are enough), then ask for feedback.";return}
+  const b=$("b-feedback");b.disabled=true;
+  const t=await ask(`${COURSE}\n\nGrade a student's answer to a short exam-style question like a strict but encouraging examiner.\nQuestion: ${x.title}\nCase: ${x.case||"(none)"}\nTask: ${x.task}\nModel answer key points: ${x.model.join(" | ")}\nStudent answer:\n"""${a}"""\n\nReply in Danish, keep theory terms in English. Format exactly:\nVurdering: one of Stærk / OK / Mangler noget, plus one sentence why.\nDet sad: 1-3 bullets on what was correct.\nMangler: 1-3 bullets on missing key points or errors (e.g. no definition, no link to case, no cost of recommendation, wrong concept).\nSådan kunne en topbesvarelse lyde: 2-4 sentences IN ENGLISH, as the student should write at the exam.\nMax 200 words. Do not invent case facts.`,$("fb"));
+  b.disabled=false;
+  if(t){state.done[x.id]=true;save();renderList()}
+};
+$("chatform").addEventListener("submit",async e=>{
+  e.preventDefault();const v=$("chatin").value.trim();if(!v)return;$("chatin").value="";
+  const x=q(),chat=$("chat");
+  const me=document.createElement("div");me.className="msg me";me.textContent=v;chat.appendChild(me);
+  const ai=document.createElement("div");ai.className="msg ai";ai.textContent="Thinking...";chat.appendChild(ai);
+  chatLog.push({role:"user",content:v});
+  const sys=`${COURSE}\n\nYou are a patient tutor helping a student who is not a native English speaker prepare for this exam. Current practice question: ${x.title}. Case: ${x.case||"(none)"}. Task: ${x.task}. Model key points: ${x.model.join(" | ")}. Student's draft: ${$("answer").value||"(empty)"}.\nAnswer in Danish with theory terms in English, short and concrete (max 150 words), with a small example when useful. Do not just give the full model answer unless asked.`;
+  $("chatbtn").disabled=true;
+  try{const t=await llm(sys,chatLog.slice(),x=>{ai.textContent=x});ai.textContent=t;chatLog.push({role:"assistant",content:t})}
+  catch(err){ai.textContent=err.message;chatLog.pop()}
+  $("chatbtn").disabled=false;
+});
+
+// ---------- settings ----------
+function status(t){$("ai-status").textContent=t?"· "+t:""}
+function refreshAI(){
+  const prov=$("provider").value, hasKey=!!ls.get(GKEY);
+  const ok=prov==="claude"?!!sample:hasKey;
+  $("ai-note").hidden=ok;
+  status(prov==="claude"?(sample?"Claude connected":"Claude not available here"):(hasKey?"Gemini key in use":"no key yet"));
+  if(!ok&&!$("settings").open&&prov==="gemini")$("settings").open=true;
+}
+function fillModels(){
+  const sel=$("gmodel"),cur=ls.get(GMOD);sel.textContent="";
+  const o=document.createElement("option");o.value="";o.textContent="Automatic (tries flash models first)";sel.appendChild(o);
+  gModels.forEach(m=>{const x=document.createElement("option");x.value=m;x.textContent=m;sel.appendChild(x)});
+  sel.value=gModels.includes(cur)?cur:"";
+}
+$("provider").onchange=()=>{ls.set(PROV,$("provider").value);refreshAI()};
+$("gmodel").onchange=()=>ls.set(GMOD,$("gmodel").value);
+$("gsave").onclick=async()=>{
+  const k=$("gkey").value.trim();if(!k){status("paste a key first");return}
+  status("testing...");
+  try{gModels=await listGemini(k);ls.set(GKEY,k);$("gkey").value="";$("gkey").placeholder="Key in use until you close the page";fillModels();$("provider").value="gemini";ls.set(PROV,"gemini");refreshAI();status("Gemini key works ("+gModels.length+" models). It is forgotten when you close the page.")}
+  catch(e){status("key did not work: "+e.message)}
+};
+$("gforget").onclick=()=>{ls.set(GKEY,"");gModels=[];fillModels();$("gkey").placeholder="Paste your key from aistudio.google.com/apikey";refreshAI()};
+
+renderFilters();open(state.cur);
+$("provider").value=ls.get(PROV)||"gemini";
+refreshAI();
+(async()=>{try{sample=window.claude?.use?await window.claude.use("sample"):null}catch(e){sample=null}
+  if(sample&&!ls.get(PROV)){$("provider").value="claude"}refreshAI()})();
+</script>
+
+</body></html>
